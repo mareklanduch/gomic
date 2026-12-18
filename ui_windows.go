@@ -38,6 +38,23 @@ type ui struct {
 	scale float64
 
 	font, smallFont uintptr
+	frames          int
+}
+
+// About once a second.
+const topmostCheckFrames = 1000 / frameMS
+
+// keepTopmost puts the window back on top when the setting asks for it.
+// Windows can drop WS_EX_TOPMOST shortly after the window is created, for
+// example when a launcher such as Stream Deck takes the foreground back.
+func (u *ui) keepTopmost(hwnd uintptr) {
+	if !u.cfg.Topmost {
+		return
+	}
+	if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex&wsExTopmost != 0 {
+		return
+	}
+	procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 }
 
 var app *ui
@@ -77,6 +94,7 @@ func runWindow(m *meters) {
 	if app.hwnd == 0 {
 		panic("gomic: could not create window")
 	}
+	app.keepTopmost(app.hwnd)
 	procSetTimer.Call(app.hwnd, 1, frameMS, 0)
 
 	var next msg
@@ -95,6 +113,9 @@ func wndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 	switch message {
 	case wmTimer:
 		u.tick(time.Now())
+		if u.frames++; u.frames%topmostCheckFrames == 0 {
+			u.keepTopmost(hwnd)
+		}
 		procInvalidateRect.Call(hwnd, 0, 0)
 		return 0
 	case wmPaint:
@@ -442,6 +463,7 @@ const (
 	wsPopup     = 0x80000000
 	wsVisible   = 0x10000000
 	wsExTopmost = 0x00000008
+	gwlExStyle  = ^uintptr(19) // GWL_EXSTYLE (-20)
 	csDblClks   = 0x0008
 	htCaption   = 2
 	idcArrow    = 32512
@@ -507,6 +529,7 @@ var (
 	procFillRect                      = user32.NewProc("FillRect")
 	procDrawTextW                     = user32.NewProc("DrawTextW")
 	procSetWindowPos                  = user32.NewProc("SetWindowPos")
+	procGetWindowLongPtrW             = user32.NewProc("GetWindowLongPtrW")
 	procLoadCursorW                   = user32.NewProc("LoadCursorW")
 	procCreatePopupMenu               = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW                   = user32.NewProc("AppendMenuW")
