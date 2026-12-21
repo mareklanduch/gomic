@@ -10,6 +10,7 @@ It meters an input device (microphone, audio interface) so you can see at a glan
 - Clip lights that stay lit until you reset them, so a clip you did not see is not a clip you missed.
 - Pick the device to meter from the right-click menu: the system default, which is followed when it changes, or any connected device.
 - On Windows, show the input meter, the output meter, or both stacked in one window.
+- On Windows, make either meter thin (a quarter of the normal height, without labels or numbers), on its own, to keep it out of the way.
 - Borderless window you can drag from anywhere; remembers its position and the always-on-top setting.
 - No installer and no runtime dependencies. The Windows build is pure Go.
 
@@ -19,7 +20,7 @@ It meters an input device (microphone, audio interface) so you can see at a glan
 | --- | --- |
 | Drag anywhere | Move the window |
 | Double-click | Reset the clip lights |
-| Right-click | Menu: input and output device submenus, show input meter, show output meter, always on top, reset, quit |
+| Right-click | Menu: input and output device submenus, show input meter, show output meter, thin input meter, thin output meter, always on top, reset, quit |
 
 Command-line flags:
 

@@ -10,6 +10,7 @@ func TestConfigSurvivesSaveAndLoad(t *testing.T) {
 	want := Config{
 		X: -1200, Y: 40, HasPos: true, Topmost: false,
 		ShowInput: true, ShowOutput: true,
+		ThinInput: false, ThinOutput: true,
 		InputDevice: "{0.0.1}.{abc}", InputDeviceName: "USB Microphone",
 		OutputDevice: "{0.0.0}.{def}", OutputDeviceName: "Speakers",
 	}

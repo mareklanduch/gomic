@@ -87,6 +87,23 @@ func toggledShow(input, output bool, src capture.Source) (bool, bool) {
 	return input, output
 }
 
+// thin reports whether the meter for src is drawn thin.
+func (m *meters) thin(src capture.Source) bool {
+	if src == capture.Input {
+		return m.cfg.ThinInput
+	}
+	return m.cfg.ThinOutput
+}
+
+// toggleThin switches one meter between normal and thin.
+func (m *meters) toggleThin(src capture.Source) {
+	if src == capture.Input {
+		m.cfg.ThinInput = !m.cfg.ThinInput
+	} else {
+		m.cfg.ThinOutput = !m.cfg.ThinOutput
+	}
+}
+
 // pick switches one meter to another device and remembers the choice.
 func (m *meters) pick(src capture.Source, d capture.Device) {
 	if d.ID == "" {

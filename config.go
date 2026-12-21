@@ -17,6 +17,11 @@ type Config struct {
 	ShowInput  bool `json:"showInput"`
 	ShowOutput bool `json:"showOutput"`
 
+	// Thin meters are drawn at a quarter of the normal height, without
+	// channel labels or numbers. Each meter is set on its own.
+	ThinInput  bool `json:"thinInput"`
+	ThinOutput bool `json:"thinOutput"`
+
 	// The chosen devices. An empty ID follows the system default; the name
 	// is kept so a device that is not connected can still be named.
 	InputDevice      string `json:"inputDevice"`
