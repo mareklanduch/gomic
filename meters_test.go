@@ -70,3 +70,17 @@ func TestHidingTheOnlyVisibleMeterShowsTheOther(t *testing.T) {
 		}
 	}
 }
+
+func TestThinIsSetPerMeter(t *testing.T) {
+	m := &meters{}
+
+	m.toggleThin(capture.Output)
+
+	if m.thin(capture.Input) || !m.thin(capture.Output) {
+		t.Fatalf("after thinning output: input %v, output %v", m.thin(capture.Input), m.thin(capture.Output))
+	}
+	m.toggleThin(capture.Output)
+	if m.thin(capture.Output) {
+		t.Fatal("toggling twice should give a normal meter again")
+	}
+}

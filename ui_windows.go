@@ -20,7 +20,10 @@ const (
 	pad          = 8
 	labelW       = 14
 	barH, barGap = 16, 6
+	thinBarH     = 4 // a thin meter is a quarter of the normal height
+	thinBarGap   = 2
 	groupGap     = 10 // between the input pair and the output pair
+	thinGroupGap = 4  // the same, when either of the two meters is thin
 	clipW        = 16
 	valueW       = 44
 	scaleH       = 12
@@ -82,7 +85,7 @@ func runWindow(m *meters) {
 	wc.size = uint32(unsafe.Sizeof(wc))
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
-	w, h := app.px(winW), app.px(winHeight(len(m.shown())))
+	w, h := app.px(winW), app.px(winHeight(app.thinShown()))
 	x, y := app.startPosition(w)
 	exStyle := uintptr(0)
 	if cfg.Topmost {
@@ -167,29 +170,26 @@ func (u *ui) paint(hwnd uintptr) {
 
 	barX := u.px(pad + labelW)
 	barW := w - barX - u.px(pad+valueW+4+clipW+4)
+	thin := u.thinShown()
 	groupTop := pad
-	for _, src := range u.shown() {
+	for i, src := range u.shown() {
+		if i > 0 {
+			groupTop += gapBetween(thin[i-1], thin[i])
+		}
 		_, err := u.capt[src].Status()
 		d := &u.disp[src]
 		labels := [2]string{"1", "2"}
 		if src == capture.Output {
 			labels = [2]string{"L", "R"}
 		}
+		bh, bg := barSize(thin[i])
 		for ch := 0; ch < 2; ch++ {
-			top := u.px(groupTop + ch*(barH+barGap))
-			bottom := top + u.px(barH)
-
-			text(mem, u.font, colText, labels[ch], rect{u.px(pad), top, barX, bottom}, dtLeft)
-
+			top := u.px(groupTop + ch*(bh+bg))
+			bottom := top + u.px(bh)
 			track := rect{barX, top, barX + barW, bottom}
 			fill(mem, track, colTrack)
-			switch {
-			case err == nil:
+			if err == nil {
 				u.drawLevel(mem, track, d.bars[ch])
-			case ch == 0:
-				// Nothing to meter: say why where the level would be.
-				text(mem, u.smallFont, colClipOn, err.Error(),
-					rect{track.left + u.px(4), top, track.right - u.px(4), bottom}, dtLeft|dtEndEllipsis)
 			}
 
 			clipBox := rect{track.right + u.px(4), top, track.right + u.px(4+clipW), bottom}
@@ -199,16 +199,32 @@ func (u *ui) paint(hwnd uintptr) {
 				fill(mem, clipBox, colClipOff)
 			}
 
+			if thin[i] {
+				continue // too small for labels and numbers
+			}
+
+			text(mem, u.font, colText, labels[ch], rect{u.px(pad), top, barX, bottom}, dtLeft)
+			if err != nil && ch == 0 {
+				// Nothing to meter: say why where the level would be.
+				text(mem, u.smallFont, colClipOn, err.Error(),
+					rect{track.left + u.px(4), top, track.right - u.px(4), bottom}, dtLeft|dtEndEllipsis)
+			}
+
 			value := "-∞"
 			if hold := d.bars[ch].Hold; err == nil && hold > floorDB {
 				value = fmt.Sprintf("%.1f", hold)
 			}
 			text(mem, u.font, colText, value, rect{clipBox.right + u.px(4), top, w - u.px(pad), bottom}, dtRight)
 		}
-		groupTop += groupH + groupGap
+		if thin[i] && err != nil {
+			// A thin meter has no room for the reason, so it goes over both bars.
+			text(mem, u.smallFont, colClipOn, err.Error(),
+				rect{barX + u.px(4), u.px(groupTop), barX + barW - u.px(4), u.px(groupTop + groupH(true))}, dtLeft|dtEndEllipsis)
+		}
+		groupTop += groupH(thin[i])
 	}
 
-	scaleTop := u.px(groupTop - groupGap + 2)
+	scaleTop := u.px(groupTop + 2)
 	for _, db := range scaleMarks {
 		x := barX + dbToX(db, barW)
 		label := fmt.Sprintf("%.0f", db)
@@ -251,18 +267,63 @@ func dbToX(db float64, width int32) int32 {
 	return int32(f*float64(width) + 0.5)
 }
 
-// groupH is the height of one meter: two bars and the gap between them.
-const groupH = 2*barH + barGap
+// barSize is the height of one bar and the gap below it, normal or thin.
+func barSize(thin bool) (h, gap int) {
+	if thin {
+		return thinBarH, thinBarGap
+	}
+	return barH, barGap
+}
 
-// winHeight is the window height, in 96-dpi pixels, with n meters visible.
-func winHeight(n int) int {
-	return pad + n*groupH + (n-1)*groupGap + 2 + scaleH + pad
+// groupH is the height of one meter: two bars and the gap between them.
+func groupH(thin bool) int {
+	h, gap := barSize(thin)
+	return 2*h + gap
+}
+
+// gapBetween is the space between two meters stacked one above the other.
+func gapBetween(above, below bool) int {
+	if above || below {
+		return thinGroupGap
+	}
+	return groupGap
+}
+
+// winHeight is the window height, in 96-dpi pixels, for the visible meters,
+// top to bottom; each entry says whether that meter is thin.
+func winHeight(thin []bool) int {
+	h := pad
+	for i, t := range thin {
+		if i > 0 {
+			h += gapBetween(thin[i-1], t)
+		}
+		h += groupH(t)
+	}
+	return h + 2 + scaleH + pad
+}
+
+// thinShown says, for each visible meter top to bottom, whether it is thin.
+func (u *ui) thinShown() []bool {
+	var t []bool
+	for _, src := range u.shown() {
+		t = append(t, u.thin(src))
+	}
+	return t
+}
+
+// resize fits the window to the visible meters. It grows or shrinks
+// downward; its top-left corner stays put.
+func (u *ui) resize(hwnd uintptr) {
+	procSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.px(winW)), uintptr(u.px(winHeight(u.thinShown()))),
+		swpNoMove|swpNoZOrder|swpNoActivate)
 }
 
 // Menu command ids. Device entries are the base plus their position in the submenu.
 const (
 	idShowInput = iota + 1
 	idShowOutput
+	idThinInput
+	idThinOutput
 	idTopmost
 	idReset
 	idQuit
@@ -306,6 +367,8 @@ func (u *ui) menu(hwnd uintptr) {
 	add(m, mfSeparator, 0, "")
 	add(m, check(u.cfg.ShowInput), idShowInput, "Show input meter")
 	add(m, check(u.cfg.ShowOutput), idShowOutput, "Show output meter")
+	add(m, check(u.cfg.ThinInput), idThinInput, "Thin input meter")
+	add(m, check(u.cfg.ThinOutput), idThinOutput, "Thin output meter")
 	add(m, mfSeparator, 0, "")
 	add(m, check(u.cfg.Topmost), idTopmost, "Always on top")
 	add(m, 0, idReset, "Reset clip lights\tDouble-click")
@@ -331,9 +394,15 @@ func (u *ui) menu(hwnd uintptr) {
 			src = capture.Output
 		}
 		u.toggleShow(src)
-		// The window grows or shrinks downward; its top-left corner stays put.
-		procSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.px(winW)), uintptr(u.px(winHeight(len(u.shown())))),
-			swpNoMove|swpNoZOrder|swpNoActivate)
+		u.resize(hwnd)
+		u.save(hwnd)
+	case cmd == idThinInput, cmd == idThinOutput:
+		src := capture.Input
+		if cmd == idThinOutput {
+			src = capture.Output
+		}
+		u.toggleThin(src)
+		u.resize(hwnd)
 		u.save(hwnd)
 	case cmd == idTopmost:
 		u.cfg.Topmost = !u.cfg.Topmost
